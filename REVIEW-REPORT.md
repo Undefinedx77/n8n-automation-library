@@ -1,0 +1,46 @@
+# Review Report: n8n-automation-library
+
+Phase 5 (verification gate), 2026-12-27, Node v22.24.0.
+
+**Automated gate: PASSED.** The human and separate-session reviews are **pending**, and the workflows are **not import-tested** on a live n8n instance (see below).
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Canary first (a random fake token planted in a scratch copy) | Caught by gitleaks, the scanner and `/usr/bin/grep`. The copy was then deleted. |
+| gitleaks, full history | No leaks |
+| Sensitive-data scanner with the private denylist | 0 findings in 65 files |
+| Hostname (three forms) and local username in tracked files | 0 |
+| Commit identity | Every author and committer address is `users.noreply.github.com` |
+| Fresh clone (session scratchpad), `npm ci`, no `.env` or denylist | `npm audit` clean, typecheck clean, lint clean, tests green, `npm run demo` green, also with an empty environment |
+| Generated workflows match `logic/` | `build-workflows.mjs --check` passes in the clone |
+| Workflow checker | 322 of 322 checks pass in the clone |
+| Tests | 95 passed in 8 files, on three consecutive runs |
+| Golden parity | 12 deals and 10 leads in the logic tests; deals, leads and 3 briefs through the generated Code nodes. The expected-results file is pinned by SHA-256. |
+| Coverage of `logic/` | 96.7% lines, 87.1% branches (gate: 80%) |
+
+## Not done
+
+| Item | Status |
+|---|---|
+| Import test on a live n8n instance (`npx n8n`) | Skipped by owner decision. The README says "Not import-tested" at the top; [docs/IMPORT-CHECKLIST.md](docs/IMPORT-CHECKLIST.md) lists what to confirm. |
+| Gemini CLI review | Not run: the CLI's free tier no longer supports this client. Skipped by owner decision. |
+| Joey Al's review | Pending |
+| Separate Claude-session review | Pending |
+
+The README's "How this was built" line names the two pending reviews. It stays accurate only once they're done.
+
+## Builder self-review (not independent)
+
+| ID | Finding | Fix |
+|---|---|---|
+| R-01 | Prototype-key lookups: `"rubric": "constructor"` crashed the Lead Scorer, and `"constructor"` was accepted as a caption platform. | Own-key checks, 7 new checker checks and a logic test (SECURITY-AUDIT F-02, F-03) |
+| R-02 | The checker crashed with a stack trace when a Code node threw. | Errors become a failed check with the message |
+| R-03 | The README first said golden parity covered briefs in the logic tests. It doesn't: only the checker compares briefs. | README corrected |
+
+## Open items
+
+1. Joey's review and the separate Claude-session review.
+2. An import test on a live n8n instance, recorded in `docs/IMPORT-TEST.md`.
+3. After the reviews: tag `v0.1.0` (and, once going public, the release, branch protection and private vulnerability reporting).
