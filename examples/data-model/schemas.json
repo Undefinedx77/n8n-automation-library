@@ -1,0 +1,240 @@
+{
+  "_note": "Reconstructed database definitions replacing the June Notion workspace. Types use Notion names; every table also imports into Google Sheets, Airtable or Excel from data-model/csv.",
+  "deal_pipeline": {
+    "title_property": "Address",
+    "properties": {
+      "Address": "title",
+      "ZIP": "rich_text",
+      "Listed Price": "number",
+      "Days on Market": "number",
+      "Price Reductions": "number",
+      "Beds": "number",
+      "Baths": "number",
+      "Sqft": "number",
+      "Neighborhood Median": "number",
+      "Score": "number",
+      "Tier": {
+        "select": [
+          "PRIORITY",
+          "WATCH",
+          "PASS"
+        ]
+      },
+      "Score Breakdown": "rich_text",
+      "ARV": "number",
+      "ARV Source": {
+        "select": [
+          "provided",
+          "comps",
+          "neighborhood_median",
+          "none"
+        ]
+      },
+      "Repair Level": {
+        "select": [
+          "light",
+          "medium",
+          "heavy"
+        ]
+      },
+      "Repairs": "number",
+      "Assignment Fee": "number",
+      "MAO": "number",
+      "Suggested Offer": "number",
+      "Recommendation": "rich_text",
+      "Top Buyer Matches": "rich_text",
+      "Status": {
+        "select": [
+          "New",
+          "Contacted",
+          "Negotiating",
+          "Under Contract",
+          "Assigned",
+          "Closed",
+          "Dead"
+        ]
+      },
+      "Source": "rich_text",
+      "Listing URL": "url",
+      "Created": "date"
+    }
+  },
+  "buyers_list": {
+    "title_property": "Name",
+    "properties": {
+      "Name": "title",
+      "Buyer ID": "rich_text",
+      "Email": "email",
+      "Target ZIPs": "multi_select",
+      "Max Price": "number",
+      "Min Beds": "number",
+      "Max Rehab": {
+        "select": [
+          "light",
+          "medium",
+          "heavy"
+        ]
+      },
+      "Strategies": {
+        "multi_select": [
+          "flip",
+          "rental",
+          "buy-and-hold"
+        ]
+      },
+      "Closed Deals": "number",
+      "Active": "checkbox"
+    }
+  },
+  "active_contracts": {
+    "title_property": "Property",
+    "properties": {
+      "Property": "title",
+      "Contract Price": "number",
+      "Assignment Fee": "number",
+      "Buyer": "rich_text",
+      "Contract Date": "date",
+      "Inspection Deadline": "date",
+      "Closing Date": "date",
+      "Assignment Disclosed to Seller": "checkbox",
+      "Status": {
+        "select": [
+          "Open",
+          "Inspection",
+          "Assigned",
+          "Closed",
+          "Cancelled"
+        ]
+      }
+    }
+  },
+  "lead_pipeline": {
+    "title_property": "Company",
+    "properties": {
+      "Company": "title",
+      "Vertical": {
+        "select": [
+          "Cannabis",
+          "Logistics/Warehouse",
+          "Industrial",
+          "Construction",
+          "Multifamily/HOA",
+          "Healthcare"
+        ]
+      },
+      "Pain Point": "rich_text",
+      "Location": "rich_text",
+      "Decision Maker": "rich_text",
+      "Title": "rich_text",
+      "Email": "email",
+      "Phone": "phone_number",
+      "Est. Monthly Value": "number",
+      "Services": {
+        "multi_select": [
+          "Armed Guard",
+          "Unarmed Guard",
+          "Vehicle Patrol",
+          "Foot Patrol",
+          "Event Security",
+          "Remote Monitoring"
+        ]
+      },
+      "Intel Notes": "rich_text",
+      "Source": {
+        "select": [
+          "Web Scraper",
+          "AI Prospect Hunter",
+          "Manual Entry",
+          "Referral",
+          "Inbound"
+        ]
+      },
+      "Score": "number",
+      "Tier": {
+        "select": [
+          "HOT",
+          "WARM",
+          "COLD"
+        ]
+      },
+      "Next Action": "rich_text",
+      "Score Breakdown": "rich_text",
+      "Status": {
+        "select": [
+          "New",
+          "Contacted",
+          "Replied",
+          "Meeting Booked",
+          "Proposal Sent",
+          "Won",
+          "Lost",
+          "Do Not Contact"
+        ]
+      },
+      "Created": "date"
+    }
+  },
+  "outreach_log": {
+    "title_property": "Subject",
+    "properties": {
+      "Subject": "title",
+      "Related Record": "rich_text",
+      "Channel": {
+        "select": [
+          "Email",
+          "Call",
+          "Text",
+          "Letter",
+          "LinkedIn"
+        ]
+      },
+      "Direction": {
+        "select": [
+          "Outbound",
+          "Inbound"
+        ]
+      },
+      "Date": "date",
+      "Outcome": {
+        "select": [
+          "Sent",
+          "No Answer",
+          "Replied",
+          "Meeting Booked",
+          "Not Interested",
+          "Opted Out"
+        ]
+      },
+      "Notes": "rich_text"
+    }
+  },
+  "content_calendar": {
+    "title_property": "Title",
+    "properties": {
+      "Title": "title",
+      "Topic": "rich_text",
+      "Platforms": {
+        "multi_select": [
+          "youtube",
+          "tiktok",
+          "instagram",
+          "linkedin"
+        ]
+      },
+      "Status": {
+        "select": [
+          "Idea",
+          "Scripted",
+          "Produced",
+          "Captioned",
+          "Scheduled",
+          "Published"
+        ]
+      },
+      "AI Visuals": "checkbox",
+      "Affiliate Links": "checkbox",
+      "Publish Date": "date",
+      "Caption Warnings": "rich_text"
+    }
+  }
+}

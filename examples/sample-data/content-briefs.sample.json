@@ -1,0 +1,39 @@
+[
+  {
+    "id": "brief-001",
+    "title": "3 signs a house is a distressed-property opportunity",
+    "topic": "Reading listing signals: days on market, price cuts and as-is language",
+    "audience": "new real estate investors",
+    "tone": "direct, practical, no hype",
+    "video_summary": "Faceless animated explainer. A narrator walks through three listing signals with on-screen callouts, then explains why none of them alone means a good deal.",
+    "cta": "Follow for part two on running the numbers",
+    "platforms": ["youtube", "tiktok"],
+    "ai_generated_visuals": true,
+    "contains_affiliate_links": false
+  },
+  {
+    "id": "brief-002",
+    "title": "A compact desk setup for small spaces",
+    "topic": "Five desk accessories that save space, with an honest pro and con for each",
+    "audience": "remote workers in small apartments",
+    "tone": "warm, honest, specific",
+    "video_summary": "Hands-only product video. Each accessory is shown in use for a few seconds, followed by one pro and one con on screen.",
+    "cta": "Links to every item are in the storefront",
+    "platforms": ["instagram", "youtube"],
+    "ai_generated_visuals": false,
+    "contains_affiliate_links": true,
+    "affiliate_disclosure": "As an Amazon Associate I earn from qualifying purchases."
+  },
+  {
+    "id": "brief-003",
+    "title": "How automated lead scoring works for local service businesses",
+    "topic": "Turning messy prospect notes into a ranked call list with a transparent rubric",
+    "audience": "owners of local service businesses",
+    "tone": "professional, plain English",
+    "video_summary": "Screen recording of the sample lead scorer: raw prospect notes go in, a scored list with reasons comes out.",
+    "cta": "Message me if you want to see it on your own lead list",
+    "platforms": ["linkedin"],
+    "ai_generated_visuals": false,
+    "contains_affiliate_links": false
+  }
+]
