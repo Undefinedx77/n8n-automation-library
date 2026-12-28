@@ -33,3 +33,7 @@
 ## ADR-006: Node 22.13 or newer, Vitest 5
 
 Same tooling floor as the other repos (TypeScript 6 for checking, Vitest 5, ESLint 10). Node 20 reached end of life in April 2026.
+
+## ADR-007: TypeScript major updates wait for typescript-eslint
+
+Dependabot ignores TypeScript major versions (`.github/dependabot.yml`): the TypeScript 7 update failed `npm ci` because typescript-eslint 8.77 doesn't support it yet, so a major moves only by hand, once the linter does.
