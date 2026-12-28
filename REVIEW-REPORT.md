@@ -18,7 +18,7 @@ Phase 5 (verification gate), 2026-12-27, Node v22.24.0.
 | Workflow checker | 322 of 322 checks pass in the clone |
 | Tests | 95 passed in 8 files, on three consecutive runs |
 | Golden parity | 12 deals and 10 leads in the logic tests; deals, leads and 3 briefs through the generated Code nodes. The expected-results file is pinned by SHA-256. |
-| Coverage of `logic/` | 96.7% lines, 87.1% branches (gate: 80%) |
+| Coverage of `logic/` | 99.2% lines (96.7% statements), 87.1% branches (gate: 80%) |
 
 ## Not done
 
@@ -44,3 +44,11 @@ The README's "How this was built" line names the two pending reviews. It stays a
 1. Joey's review and the separate Claude-session review.
 2. An import test on a live n8n instance, recorded in `docs/IMPORT-TEST.md`.
 3. After the reviews: tag `v0.1.0` (and, once going public, the release, branch protection and private vulnerability reporting).
+
+## Fix pass (2026-12-27)
+
+One pass of fixes before the owner's review, pushed as one push.
+
+- Coverage label corrected: the figure reported as lines (96.7%) was statements. Lines are 99.2%.
+- Dependabot: the `actions/checkout` and `actions/setup-node` updates were merged after CI passed on each; the TypeScript 7 group PR was closed, and TypeScript major updates are now ignored in `.github/dependabot.yml` (see `docs/DECISIONS.md`).
+- Gate re-run in a fresh clone at `5f33611`: canary caught by all three tools, gitleaks on full history clean, scanner with the private denylist 0 findings, 95 tests passed, two repeat runs green, demo green with a normal and an empty environment.

@@ -92,7 +92,7 @@ These numbers come from this repo's own test run on the synthetic samples, not f
 - **95 tests** in 8 files (vitest), all passing on Node 22. 56 are logic tests: the reference pack's 55 (only the test runner changed) and one for the prototype-key fix.
 - **Workflow checker: 322 checks** across the 6 workflows, all passing.
 - **Golden parity:** all 12 sample deals and 10 sample leads match the reference results in the logic tests. Run through the generated Code nodes, the deals, the leads and the 3 sample briefs all match too. The reference file is pinned by SHA-256.
-- **Coverage of `logic/`: 96.7% of lines, 87.1% of branches** (CI fails under 80%).
+- **Coverage of `logic/`: 99.2% of lines, 87.1% of branches** (CI fails under 80%).
 - `logic/` and `scripts/` typecheck under `tsc --checkJs --strict` (JSDoc types).
 
 ## Security and privacy
