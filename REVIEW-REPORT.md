@@ -2,7 +2,7 @@
 
 Phase 5 (verification gate), 2026-12-27, Node v22.24.0.
 
-**Automated gate: PASSED.** Independent review done; owner review not yet recorded; and the workflows are **not import-tested** on a live n8n instance (see below).
+**Automated gate: PASSED.** Independent review and owner review done; and the workflows are **not import-tested** on a live n8n instance (see below).
 
 ## Checks
 
@@ -32,10 +32,12 @@ Phase 5 (verification gate), 2026-12-27, Node v22.24.0.
 |---|---|
 | Self-review during the build (Claude Code) | Done, below |
 | Independent review | Separate Claude session on commit `81f6a1d`, 2026-12-27. Findings: 0. |
-| Owner review (Joey Al) | Not yet recorded |
+| Owner review (Joey Al) | Done, 2026-12-27: read the README on GitHub and reviewed the repository |
 | Gemini review | Not done: the CLI's free sign-in no longer supports this client. Not claimed anywhere |
 
-The README's "How this was built" line is: "Built with Claude Code. Independently reviewed in a separate Claude session. Details in REVIEW-REPORT.md." The owner review is added to it, and to this table, once Joey Al confirms he has read the README on GitHub.
+The README's "How this was built" line is: "Built with Claude Code. Independently reviewed in a separate Claude session, and reviewed by Joey Al. Details in REVIEW-REPORT.md."
+
+Owner review: Joey Al, 2026-12-27
 
 ## Builder self-review (not independent)
 
@@ -47,7 +49,7 @@ The README's "How this was built" line is: "Built with Claude Code. Independentl
 
 ## Open items
 
-1. The owner review (Joey Al), not yet recorded. The separate Claude-session review is done.
+1. Reviews: done (independent review and owner review, 2026-12-27).
 2. An import test on a live n8n instance, recorded in `docs/IMPORT-TEST.md`.
 3. After the reviews: tag `v0.1.0` (and, once going public, the release, branch protection and private vulnerability reporting).
 
