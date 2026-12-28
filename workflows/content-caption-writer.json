@@ -1,0 +1,324 @@
+{
+  "name": "Content | Caption Writer (reference)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Content Caption Writer (reference)\nBrief in, platform-ready titles and captions out.\n\nCode owns everything that must be exact: the JSON contract, platform limits, hashtag cleanup, and AI and affiliate disclosures. It also strips the markdown code fences that broke the June version.\n\n**Setup:** add a Header Auth credential to **Content Brief** and a model credential to **OpenAI Chat Model** (or swap in Gemini). Check the platform limits in `CAPTION_CONFIG` against each platform’s current rules.",
+        "width": 440,
+        "height": 360,
+        "color": 7
+      },
+      "id": "node-01",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-captions",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-02",
+      "name": "Content Brief",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Generated from logic/ by scripts/build-workflows.mjs. Edit the modules, not this node.\n\n// ===== shared.mjs =====\n// shared.mjs — small, dependency-free helpers used by every module in this pack.\n// These files are also embedded verbatim into n8n Code nodes by scripts/build-workflows.mjs,\n// so they must stay pure: no imports, no I/O, no globals beyond standard JavaScript.\n\n/**\n * Coerce scraped or user-entered values into a finite number.\n * Handles \"$350,000\", \"1,450 sqft\", \"  87 \", null, undefined. Falls back to `fallback`.\n * @param {unknown} value\n * @param {number} [fallback=0]\n * @returns {number}\n */\nfunction toNumber(value, fallback = 0) {\n  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;\n  if (typeof value !== 'string') return fallback;\n  const cleaned = value.replace(/[^0-9.-]/g, '');\n  if (cleaned === '' || cleaned === '-' || cleaned === '.') return fallback;\n  const parsed = Number.parseFloat(cleaned);\n  return Number.isFinite(parsed) ? parsed : fallback;\n}\n\n/**\n * Trim a value to a string; non-strings become ''.\n * @param {unknown} value\n * @returns {string}\n */\nfunction cleanString(value) {\n  return typeof value === 'string' ? value.trim() : '';\n}\n\n/**\n * Build a case-insensitive, word-bounded pattern for a phrase.\n * Spaces and hyphens in the phrase match either spaces or hyphens (\"as-is\" == \"as is\").\n * @param {string} term\n * @returns {RegExp}\n */\nfunction buildTermPattern(term) {\n  const escaped = term\n    .trim()\n    .replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')\n    .replace(/[\\s-]+/g, '[\\\\s-]+');\n  return new RegExp(`\\\\b${escaped}\\\\b`, 'gi');\n}\n\nconst NEGATION_WINDOW = /\\b(no|not|never|without|isn't|is not)\\s+(\\w+\\s+)?$/i;\n\n/**\n * True when `term` appears in `text` at least once without a negation just before it.\n * \"not vacant\" and \"no TLC needed\" do not count as matches.\n * @param {string} text\n * @param {string} term\n * @returns {boolean}\n */\nfunction hasTerm(text, term) {\n  if (!text) return false;\n  const pattern = buildTermPattern(term);\n  let match;\n  while ((match = pattern.exec(text)) !== null) {\n    const before = text.slice(Math.max(0, match.index - 24), match.index);\n    if (!NEGATION_WINDOW.test(before)) return true;\n  }\n  return false;\n}\n\n/**\n * True when `pattern` matches `text` at least once without a negation just before it.\n * \"No incidents reported\" does not count as an incident.\n * @param {string} text\n * @param {RegExp} pattern\n * @returns {boolean}\n */\nfunction hasPattern(text, pattern) {\n  if (!text) return false;\n  const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);\n  let match;\n  while ((match = global.exec(text)) !== null) {\n    const before = text.slice(Math.max(0, match.index - 24), match.index);\n    if (!NEGATION_WINDOW.test(before)) return true;\n    if (match[0].length === 0) global.lastIndex += 1;\n  }\n  return false;\n}\n\n/**\n * Return the terms from `terms` that appear (un-negated) in `text`.\n * @param {string} text\n * @param {string[]} terms\n * @returns {string[]}\n */\nfunction findTerms(text, terms) {\n  return terms.filter((term) => hasTerm(text, term));\n}\n\n/**\n * Round down to the nearest `step` (offers are always rounded down, never up).\n * @param {number} value\n * @param {number} step\n * @returns {number}\n */\nfunction roundDownTo(value, step) {\n  if (!Number.isFinite(value)) return 0;\n  return Math.floor(value / step) * step;\n}\n\n/**\n * Clamp a number into [min, max].\n * @param {number} value\n * @param {number} min\n * @param {number} max\n * @returns {number}\n */\nfunction clamp(value, min, max) {\n  return Math.min(max, Math.max(min, value));\n}\n\n// ===== content-captions.mjs =====\n// content-captions.mjs — prompt building and strict output parsing for the caption writer.\n// Reconstructed from the June Content Orchestrator → Caption Writer design. The LLM writes\n// the words; this module owns everything that must be exact: the JSON contract, platform\n// limits, hashtag hygiene, and AI / affiliate disclosures.\n//\n// Platform limits below are conservative defaults. Platforms change them — check each\n// platform's current limits before relying on these numbers.\n\n\n\n/** @typedef {{ titleMax: number, captionMax: number, hashtagsMax: number }} PlatformLimits */\n/** @typedef {{ platforms: Record<string, PlatformLimits>, aiDisclosure: string, defaultAffiliateDisclosure: string }} CaptionConfig */\n\n/** @type {CaptionConfig} */\nconst CAPTION_CONFIG = {\n  platforms: {\n    youtube: { titleMax: 100, captionMax: 5000, hashtagsMax: 15 },\n    tiktok: { titleMax: 0, captionMax: 2200, hashtagsMax: 8 },\n    instagram: { titleMax: 0, captionMax: 2200, hashtagsMax: 5 },\n    linkedin: { titleMax: 0, captionMax: 3000, hashtagsMax: 5 },\n  },\n  aiDisclosure: 'Made with AI-generated visuals.',\n  defaultAffiliateDisclosure: 'This post contains affiliate links. I may earn a commission from qualifying purchases at no extra cost to you.',\n};\n\n/**\n * Validate a content brief.\n * @param {unknown} raw\n * @param {CaptionConfig} [config]\n */\nfunction normalizeBrief(raw, config = CAPTION_CONFIG) {\n  const input = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});\n  const platformsIn = Array.isArray(input.platforms) ? input.platforms : cleanString(input.platforms).split(',');\n  const platforms = [...new Set(platformsIn.map((p) => cleanString(String(p)).toLowerCase()).filter(Boolean))];\n  // Own keys only, so \"constructor\" or \"__proto__\" is not mistaken for a platform.\n  const known = (/** @type {string} */ p) => Object.hasOwn(config.platforms, p);\n  const unknown = platforms.filter((p) => !known(p));\n\n  const brief = {\n    title: cleanString(input.title),\n    topic: cleanString(input.topic),\n    audience: cleanString(input.audience) || 'general audience',\n    tone: cleanString(input.tone) || 'clear, friendly, specific',\n    video_summary: cleanString(input.video_summary),\n    cta: cleanString(input.cta),\n    platforms: platforms.filter(known),\n    ai_generated_visuals: input.ai_generated_visuals === true,\n    contains_affiliate_links: input.contains_affiliate_links === true,\n    affiliate_disclosure: cleanString(input.affiliate_disclosure),\n  };\n\n  /** @type {string[]} */\n  const errors = [];\n  if (!brief.topic && !brief.title) errors.push('topic or title is required');\n  if (!brief.video_summary) errors.push('video_summary is required');\n  if (brief.platforms.length === 0) errors.push(`platforms must include at least one of: ${Object.keys(config.platforms).join(', ')}`);\n  if (unknown.length) errors.push(`unsupported platforms: ${unknown.join(', ')}`);\n\n  return { ok: errors.length === 0, brief, errors };\n}\n\n/**\n * Build the system and user prompts. The model is told the exact JSON shape and limits.\n * @param {ReturnType<typeof normalizeBrief>['brief']} brief\n * @param {CaptionConfig} [config]\n */\nfunction buildCaptionPrompt(brief, config = CAPTION_CONFIG) {\n  const limits = brief.platforms\n    .map((p) => {\n      const l = /** @type {PlatformLimits} */ (config.platforms[p]);\n      return `- ${p}: ${l.titleMax ? `title ≤ ${l.titleMax} chars, ` : ''}caption ≤ ${l.captionMax} chars, ≤ ${l.hashtagsMax} hashtags`;\n    })\n    .join('\\n');\n\n  const system = [\n    'You write short-form video titles and captions.',\n    'Return ONLY a JSON object. No markdown, no code fences, no commentary.',\n    'Shape: {\"<platform>\": {\"title\": string, \"caption\": string, \"hashtags\": string[]}} with one key per requested platform.',\n    'Use \"\" for title on platforms without titles. Hashtags are single words without spaces.',\n    'Never invent statistics, results, testimonials or claims about products you were not given.',\n    'Do not add disclosures; they are appended automatically.',\n  ].join('\\n');\n\n  const user = [\n    `Topic: ${brief.topic || brief.title}`,\n    brief.title ? `Working title: ${brief.title}` : '',\n    `Audience: ${brief.audience}`,\n    `Tone: ${brief.tone}`,\n    `What happens in the video: ${brief.video_summary}`,\n    brief.cta ? `Call to action: ${brief.cta}` : '',\n    `Platforms and limits:\\n${limits}`,\n  ].filter(Boolean).join('\\n');\n\n  return { system, user };\n}\n\n/**\n * Pull the first JSON object out of model text, tolerating code fences and stray prose.\n * @param {unknown} text\n * @returns {any}\n */\nfunction extractJsonObject(text) {\n  const stripped = String(text ?? '').replace(/```(?:json)?/gi, '').trim();\n  const start = stripped.indexOf('{');\n  const end = stripped.lastIndexOf('}');\n  if (start === -1 || end <= start) throw new Error('model response contained no JSON object');\n  return JSON.parse(stripped.slice(start, end + 1));\n}\n\n/** @param {unknown} tags @param {number} max */\nfunction normalizeHashtags(tags, max) {\n  const list = Array.isArray(tags) ? tags : cleanString(String(tags ?? '')).split(/[\\s,]+/);\n  const seen = new Set();\n  /** @type {string[]} */\n  const out = [];\n  for (const tag of list) {\n    const word = String(tag).replace(/^#+/, '').replace(/[^\\p{L}\\p{N}_]/gu, '');\n    const key = word.toLowerCase();\n    if (word && !seen.has(key)) {\n      seen.add(key);\n      out.push(`#${word}`);\n    }\n  }\n  return out.slice(0, max);\n}\n\n/** @param {string} text @param {number} max */\nfunction truncate(text, max) {\n  if (!max || text.length <= max) return { text, truncated: false };\n  const cut = text.slice(0, max - 1);\n  const lastSpace = cut.lastIndexOf(' ');\n  return { text: `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`, truncated: true };\n}\n\n/**\n * Parse and enforce the model's output. Disclosures are appended here, inside the limit,\n * so a long caption can never push a required disclosure past the cutoff.\n * @param {string} modelText raw text from the LLM node\n * @param {ReturnType<typeof normalizeBrief>['brief']} brief\n * @param {CaptionConfig} [config]\n */\nfunction parseCaptionResponse(modelText, brief, config = CAPTION_CONFIG) {\n  const parsed = extractJsonObject(modelText);\n  /** @type {string[]} */\n  const disclosures = [];\n  if (brief.ai_generated_visuals) disclosures.push(config.aiDisclosure);\n  if (brief.contains_affiliate_links) disclosures.push(brief.affiliate_disclosure || config.defaultAffiliateDisclosure);\n  const disclosureBlock = disclosures.length ? `\\n\\n${disclosures.join(' ')}` : '';\n\n  /** @type {Record<string, { title: string, caption: string, hashtags: string[], requires_platform_ai_label: boolean }>} */\n  const outputs = {};\n  /** @type {string[]} */\n  const warnings = [];\n  for (const platform of brief.platforms) {\n    const limits = /** @type {PlatformLimits} */ (config.platforms[platform]);\n    const entry = parsed[platform];\n    if (!entry || typeof entry !== 'object') {\n      warnings.push(`${platform}: missing from model output`);\n      continue;\n    }\n    const title = truncate(cleanString(entry.title), limits.titleMax);\n    const hashtags = normalizeHashtags(entry.hashtags, limits.hashtagsMax);\n    const hashtagLine = hashtags.length ? `\\n\\n${hashtags.join(' ')}` : '';\n    const room = limits.captionMax - disclosureBlock.length - hashtagLine.length;\n    const body = truncate(cleanString(entry.caption), Math.max(0, room));\n    if (title.truncated) warnings.push(`${platform}: title truncated to ${limits.titleMax} chars`);\n    if (body.truncated) warnings.push(`${platform}: caption truncated to fit limit with disclosures`);\n\n    outputs[platform] = {\n      title: limits.titleMax ? title.text : '',\n      caption: `${body.text}${hashtagLine}${disclosureBlock}`,\n      hashtags,\n      requires_platform_ai_label: brief.ai_generated_visuals,\n    };\n  }\n  if (Object.keys(outputs).length === 0) throw new Error('model output had none of the requested platforms');\n  return { outputs, warnings };\n}\n\n// ===== n8n adapter =====\nconst body = $json.body ?? $json;\nconst { ok, brief, errors } = normalizeBrief(body);\nif (!ok) return { json: { ok: false, status: 400, errors } };\nreturn { json: { ok: true, brief, prompt: buildCaptionPrompt(brief) } };"
+      },
+      "id": "node-03",
+      "name": "Validate & Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-04",
+      "name": "Valid Brief?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt.user }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "={{ $json.prompt.system }}"
+            }
+          ]
+        }
+      },
+      "id": "node-05",
+      "name": "Write Captions",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [
+        800,
+        160
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 500
+        }
+      },
+      "id": "node-06",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        800,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Generated from logic/ by scripts/build-workflows.mjs. Edit the modules, not this node.\n\n// ===== shared.mjs =====\n// shared.mjs — small, dependency-free helpers used by every module in this pack.\n// These files are also embedded verbatim into n8n Code nodes by scripts/build-workflows.mjs,\n// so they must stay pure: no imports, no I/O, no globals beyond standard JavaScript.\n\n/**\n * Coerce scraped or user-entered values into a finite number.\n * Handles \"$350,000\", \"1,450 sqft\", \"  87 \", null, undefined. Falls back to `fallback`.\n * @param {unknown} value\n * @param {number} [fallback=0]\n * @returns {number}\n */\nfunction toNumber(value, fallback = 0) {\n  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;\n  if (typeof value !== 'string') return fallback;\n  const cleaned = value.replace(/[^0-9.-]/g, '');\n  if (cleaned === '' || cleaned === '-' || cleaned === '.') return fallback;\n  const parsed = Number.parseFloat(cleaned);\n  return Number.isFinite(parsed) ? parsed : fallback;\n}\n\n/**\n * Trim a value to a string; non-strings become ''.\n * @param {unknown} value\n * @returns {string}\n */\nfunction cleanString(value) {\n  return typeof value === 'string' ? value.trim() : '';\n}\n\n/**\n * Build a case-insensitive, word-bounded pattern for a phrase.\n * Spaces and hyphens in the phrase match either spaces or hyphens (\"as-is\" == \"as is\").\n * @param {string} term\n * @returns {RegExp}\n */\nfunction buildTermPattern(term) {\n  const escaped = term\n    .trim()\n    .replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')\n    .replace(/[\\s-]+/g, '[\\\\s-]+');\n  return new RegExp(`\\\\b${escaped}\\\\b`, 'gi');\n}\n\nconst NEGATION_WINDOW = /\\b(no|not|never|without|isn't|is not)\\s+(\\w+\\s+)?$/i;\n\n/**\n * True when `term` appears in `text` at least once without a negation just before it.\n * \"not vacant\" and \"no TLC needed\" do not count as matches.\n * @param {string} text\n * @param {string} term\n * @returns {boolean}\n */\nfunction hasTerm(text, term) {\n  if (!text) return false;\n  const pattern = buildTermPattern(term);\n  let match;\n  while ((match = pattern.exec(text)) !== null) {\n    const before = text.slice(Math.max(0, match.index - 24), match.index);\n    if (!NEGATION_WINDOW.test(before)) return true;\n  }\n  return false;\n}\n\n/**\n * True when `pattern` matches `text` at least once without a negation just before it.\n * \"No incidents reported\" does not count as an incident.\n * @param {string} text\n * @param {RegExp} pattern\n * @returns {boolean}\n */\nfunction hasPattern(text, pattern) {\n  if (!text) return false;\n  const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);\n  let match;\n  while ((match = global.exec(text)) !== null) {\n    const before = text.slice(Math.max(0, match.index - 24), match.index);\n    if (!NEGATION_WINDOW.test(before)) return true;\n    if (match[0].length === 0) global.lastIndex += 1;\n  }\n  return false;\n}\n\n/**\n * Return the terms from `terms` that appear (un-negated) in `text`.\n * @param {string} text\n * @param {string[]} terms\n * @returns {string[]}\n */\nfunction findTerms(text, terms) {\n  return terms.filter((term) => hasTerm(text, term));\n}\n\n/**\n * Round down to the nearest `step` (offers are always rounded down, never up).\n * @param {number} value\n * @param {number} step\n * @returns {number}\n */\nfunction roundDownTo(value, step) {\n  if (!Number.isFinite(value)) return 0;\n  return Math.floor(value / step) * step;\n}\n\n/**\n * Clamp a number into [min, max].\n * @param {number} value\n * @param {number} min\n * @param {number} max\n * @returns {number}\n */\nfunction clamp(value, min, max) {\n  return Math.min(max, Math.max(min, value));\n}\n\n// ===== content-captions.mjs =====\n// content-captions.mjs — prompt building and strict output parsing for the caption writer.\n// Reconstructed from the June Content Orchestrator → Caption Writer design. The LLM writes\n// the words; this module owns everything that must be exact: the JSON contract, platform\n// limits, hashtag hygiene, and AI / affiliate disclosures.\n//\n// Platform limits below are conservative defaults. Platforms change them — check each\n// platform's current limits before relying on these numbers.\n\n\n\n/** @typedef {{ titleMax: number, captionMax: number, hashtagsMax: number }} PlatformLimits */\n/** @typedef {{ platforms: Record<string, PlatformLimits>, aiDisclosure: string, defaultAffiliateDisclosure: string }} CaptionConfig */\n\n/** @type {CaptionConfig} */\nconst CAPTION_CONFIG = {\n  platforms: {\n    youtube: { titleMax: 100, captionMax: 5000, hashtagsMax: 15 },\n    tiktok: { titleMax: 0, captionMax: 2200, hashtagsMax: 8 },\n    instagram: { titleMax: 0, captionMax: 2200, hashtagsMax: 5 },\n    linkedin: { titleMax: 0, captionMax: 3000, hashtagsMax: 5 },\n  },\n  aiDisclosure: 'Made with AI-generated visuals.',\n  defaultAffiliateDisclosure: 'This post contains affiliate links. I may earn a commission from qualifying purchases at no extra cost to you.',\n};\n\n/**\n * Validate a content brief.\n * @param {unknown} raw\n * @param {CaptionConfig} [config]\n */\nfunction normalizeBrief(raw, config = CAPTION_CONFIG) {\n  const input = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});\n  const platformsIn = Array.isArray(input.platforms) ? input.platforms : cleanString(input.platforms).split(',');\n  const platforms = [...new Set(platformsIn.map((p) => cleanString(String(p)).toLowerCase()).filter(Boolean))];\n  // Own keys only, so \"constructor\" or \"__proto__\" is not mistaken for a platform.\n  const known = (/** @type {string} */ p) => Object.hasOwn(config.platforms, p);\n  const unknown = platforms.filter((p) => !known(p));\n\n  const brief = {\n    title: cleanString(input.title),\n    topic: cleanString(input.topic),\n    audience: cleanString(input.audience) || 'general audience',\n    tone: cleanString(input.tone) || 'clear, friendly, specific',\n    video_summary: cleanString(input.video_summary),\n    cta: cleanString(input.cta),\n    platforms: platforms.filter(known),\n    ai_generated_visuals: input.ai_generated_visuals === true,\n    contains_affiliate_links: input.contains_affiliate_links === true,\n    affiliate_disclosure: cleanString(input.affiliate_disclosure),\n  };\n\n  /** @type {string[]} */\n  const errors = [];\n  if (!brief.topic && !brief.title) errors.push('topic or title is required');\n  if (!brief.video_summary) errors.push('video_summary is required');\n  if (brief.platforms.length === 0) errors.push(`platforms must include at least one of: ${Object.keys(config.platforms).join(', ')}`);\n  if (unknown.length) errors.push(`unsupported platforms: ${unknown.join(', ')}`);\n\n  return { ok: errors.length === 0, brief, errors };\n}\n\n/**\n * Build the system and user prompts. The model is told the exact JSON shape and limits.\n * @param {ReturnType<typeof normalizeBrief>['brief']} brief\n * @param {CaptionConfig} [config]\n */\nfunction buildCaptionPrompt(brief, config = CAPTION_CONFIG) {\n  const limits = brief.platforms\n    .map((p) => {\n      const l = /** @type {PlatformLimits} */ (config.platforms[p]);\n      return `- ${p}: ${l.titleMax ? `title ≤ ${l.titleMax} chars, ` : ''}caption ≤ ${l.captionMax} chars, ≤ ${l.hashtagsMax} hashtags`;\n    })\n    .join('\\n');\n\n  const system = [\n    'You write short-form video titles and captions.',\n    'Return ONLY a JSON object. No markdown, no code fences, no commentary.',\n    'Shape: {\"<platform>\": {\"title\": string, \"caption\": string, \"hashtags\": string[]}} with one key per requested platform.',\n    'Use \"\" for title on platforms without titles. Hashtags are single words without spaces.',\n    'Never invent statistics, results, testimonials or claims about products you were not given.',\n    'Do not add disclosures; they are appended automatically.',\n  ].join('\\n');\n\n  const user = [\n    `Topic: ${brief.topic || brief.title}`,\n    brief.title ? `Working title: ${brief.title}` : '',\n    `Audience: ${brief.audience}`,\n    `Tone: ${brief.tone}`,\n    `What happens in the video: ${brief.video_summary}`,\n    brief.cta ? `Call to action: ${brief.cta}` : '',\n    `Platforms and limits:\\n${limits}`,\n  ].filter(Boolean).join('\\n');\n\n  return { system, user };\n}\n\n/**\n * Pull the first JSON object out of model text, tolerating code fences and stray prose.\n * @param {unknown} text\n * @returns {any}\n */\nfunction extractJsonObject(text) {\n  const stripped = String(text ?? '').replace(/```(?:json)?/gi, '').trim();\n  const start = stripped.indexOf('{');\n  const end = stripped.lastIndexOf('}');\n  if (start === -1 || end <= start) throw new Error('model response contained no JSON object');\n  return JSON.parse(stripped.slice(start, end + 1));\n}\n\n/** @param {unknown} tags @param {number} max */\nfunction normalizeHashtags(tags, max) {\n  const list = Array.isArray(tags) ? tags : cleanString(String(tags ?? '')).split(/[\\s,]+/);\n  const seen = new Set();\n  /** @type {string[]} */\n  const out = [];\n  for (const tag of list) {\n    const word = String(tag).replace(/^#+/, '').replace(/[^\\p{L}\\p{N}_]/gu, '');\n    const key = word.toLowerCase();\n    if (word && !seen.has(key)) {\n      seen.add(key);\n      out.push(`#${word}`);\n    }\n  }\n  return out.slice(0, max);\n}\n\n/** @param {string} text @param {number} max */\nfunction truncate(text, max) {\n  if (!max || text.length <= max) return { text, truncated: false };\n  const cut = text.slice(0, max - 1);\n  const lastSpace = cut.lastIndexOf(' ');\n  return { text: `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`, truncated: true };\n}\n\n/**\n * Parse and enforce the model's output. Disclosures are appended here, inside the limit,\n * so a long caption can never push a required disclosure past the cutoff.\n * @param {string} modelText raw text from the LLM node\n * @param {ReturnType<typeof normalizeBrief>['brief']} brief\n * @param {CaptionConfig} [config]\n */\nfunction parseCaptionResponse(modelText, brief, config = CAPTION_CONFIG) {\n  const parsed = extractJsonObject(modelText);\n  /** @type {string[]} */\n  const disclosures = [];\n  if (brief.ai_generated_visuals) disclosures.push(config.aiDisclosure);\n  if (brief.contains_affiliate_links) disclosures.push(brief.affiliate_disclosure || config.defaultAffiliateDisclosure);\n  const disclosureBlock = disclosures.length ? `\\n\\n${disclosures.join(' ')}` : '';\n\n  /** @type {Record<string, { title: string, caption: string, hashtags: string[], requires_platform_ai_label: boolean }>} */\n  const outputs = {};\n  /** @type {string[]} */\n  const warnings = [];\n  for (const platform of brief.platforms) {\n    const limits = /** @type {PlatformLimits} */ (config.platforms[platform]);\n    const entry = parsed[platform];\n    if (!entry || typeof entry !== 'object') {\n      warnings.push(`${platform}: missing from model output`);\n      continue;\n    }\n    const title = truncate(cleanString(entry.title), limits.titleMax);\n    const hashtags = normalizeHashtags(entry.hashtags, limits.hashtagsMax);\n    const hashtagLine = hashtags.length ? `\\n\\n${hashtags.join(' ')}` : '';\n    const room = limits.captionMax - disclosureBlock.length - hashtagLine.length;\n    const body = truncate(cleanString(entry.caption), Math.max(0, room));\n    if (title.truncated) warnings.push(`${platform}: title truncated to ${limits.titleMax} chars`);\n    if (body.truncated) warnings.push(`${platform}: caption truncated to fit limit with disclosures`);\n\n    outputs[platform] = {\n      title: limits.titleMax ? title.text : '',\n      caption: `${body.text}${hashtagLine}${disclosureBlock}`,\n      hashtags,\n      requires_platform_ai_label: brief.ai_generated_visuals,\n    };\n  }\n  if (Object.keys(outputs).length === 0) throw new Error('model output had none of the requested platforms');\n  return { outputs, warnings };\n}\n\n// ===== n8n adapter =====\nconst prior = $('Validate & Build Prompt').first().json; // single item per webhook call\ntry {\n  const { outputs, warnings } = parseCaptionResponse($json.text, prior.brief);\n  return { json: { ok: true, status: 200, outputs, warnings } };\n} catch (error) {\n  return { json: { ok: false, status: 502, errors: [`caption model output unusable: ${error.message}`] } };\n}"
+      },
+      "id": "node-07",
+      "name": "Parse & Enforce Limits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-08",
+      "name": "Parsed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-09",
+      "name": "Respond Captions",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "node-10",
+      "name": "Model Error 502",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "node-11",
+      "name": "Reject 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        560
+      ]
+    }
+  ],
+  "connections": {
+    "Content Brief": {
+      "main": [
+        [
+          {
+            "node": "Validate & Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Valid Brief?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Brief?": {
+      "main": [
+        [
+          {
+            "node": "Write Captions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write Captions",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Captions": {
+      "main": [
+        [
+          {
+            "node": "Parse & Enforce Limits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Enforce Limits": {
+      "main": [
+        [
+          {
+            "node": "Parsed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsed?": {
+      "main": [
+        [
+          {
+            "node": "Respond Captions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Model Error 502",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

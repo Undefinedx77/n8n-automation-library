@@ -1,0 +1,99 @@
+{
+  "name": "Ops | Error Notifier (reference)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Error Notifier (reference)\nSet this as the **Error Workflow** in each workflow’s settings.\n\nThe alert carries the workflow name, the failing node, a truncated error message and the execution link. No payload data goes out, so lead and seller details never leave n8n.\n\n**Setup:** **Send Alert** ships **disabled**. Point it at your Slack, Discord or email-relay webhook, then enable it.",
+        "width": 420,
+        "height": 320,
+        "color": 7
+      },
+      "id": "node-01",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        40
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "node-02",
+      "name": "On Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\n// Every field is optional. The June notifier printed \"undefined\" when one was missing.\nconst execution = $json.execution || {};\nconst wf = $json.workflow || {};\nconst message = String((execution.error && execution.error.message) || 'Unknown error').slice(0, 300);\nconst workflowName = wf.name || 'unknown workflow';\nconst nodeName = execution.lastNodeExecuted || 'unknown node';\nreturn {\n  json: {\n    text: `n8n error in \"${workflowName}\" at \"${nodeName}\": ${message}`,\n    workflow: workflowName,\n    node: nodeName,\n    execution_url: execution.url || null,\n    at: new Date().toISOString(),\n  },\n};\n"
+      },
+      "id": "node-03",
+      "name": "Format Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.example.com/replace-me",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text + ($json.execution_url ? \"\\n\" + $json.execution_url : \"\") }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "node-04",
+      "name": "Send Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        560,
+        300
+      ],
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "On Workflow Error": {
+      "main": [
+        [
+          {
+            "node": "Format Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Alert": {
+      "main": [
+        [
+          {
+            "node": "Send Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

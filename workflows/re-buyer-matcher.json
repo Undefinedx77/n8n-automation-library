@@ -1,0 +1,167 @@
+{
+  "name": "RE | Buyer Matcher (reference)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Buyer Matcher (reference)\nPOST `{ \"deal\": {...}, \"buyers\": [...], \"top\": 5 }`\n\nHard filters decide eligibility: active, ZIP, price, rehab tolerance, beds. A 0–100 fit score ranks what is left, and every rejected buyer comes back with a reason.\n\n**Setup:** add a Header Auth credential to **Match Request**. To load buyers from a database instead of the request, add a \"get many\" node (Notion or Sheets) before **Match Buyers** and pass its rows in as `buyers`.",
+        "width": 420,
+        "height": 340,
+        "color": 7
+      },
+      "id": "node-01",
+      "name": "About this workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -420,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "match-buyers",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-02",
+      "name": "Match Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        80,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Generated from logic/ by scripts/build-workflows.mjs. Edit the modules, not this node.\n\n// ===== shared.mjs =====\n// shared.mjs — small, dependency-free helpers used by every module in this pack.\n// These files are also embedded verbatim into n8n Code nodes by scripts/build-workflows.mjs,\n// so they must stay pure: no imports, no I/O, no globals beyond standard JavaScript.\n\n/**\n * Coerce scraped or user-entered values into a finite number.\n * Handles \"$350,000\", \"1,450 sqft\", \"  87 \", null, undefined. Falls back to `fallback`.\n * @param {unknown} value\n * @param {number} [fallback=0]\n * @returns {number}\n */\nfunction toNumber(value, fallback = 0) {\n  if (typeof value === 'number') return Number.isFinite(value) ? value : fallback;\n  if (typeof value !== 'string') return fallback;\n  const cleaned = value.replace(/[^0-9.-]/g, '');\n  if (cleaned === '' || cleaned === '-' || cleaned === '.') return fallback;\n  const parsed = Number.parseFloat(cleaned);\n  return Number.isFinite(parsed) ? parsed : fallback;\n}\n\n/**\n * Trim a value to a string; non-strings become ''.\n * @param {unknown} value\n * @returns {string}\n */\nfunction cleanString(value) {\n  return typeof value === 'string' ? value.trim() : '';\n}\n\n/**\n * Build a case-insensitive, word-bounded pattern for a phrase.\n * Spaces and hyphens in the phrase match either spaces or hyphens (\"as-is\" == \"as is\").\n * @param {string} term\n * @returns {RegExp}\n */\nfunction buildTermPattern(term) {\n  const escaped = term\n    .trim()\n    .replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')\n    .replace(/[\\s-]+/g, '[\\\\s-]+');\n  return new RegExp(`\\\\b${escaped}\\\\b`, 'gi');\n}\n\nconst NEGATION_WINDOW = /\\b(no|not|never|without|isn't|is not)\\s+(\\w+\\s+)?$/i;\n\n/**\n * True when `term` appears in `text` at least once without a negation just before it.\n * \"not vacant\" and \"no TLC needed\" do not count as matches.\n * @param {string} text\n * @param {string} term\n * @returns {boolean}\n */\nfunction hasTerm(text, term) {\n  if (!text) return false;\n  const pattern = buildTermPattern(term);\n  let match;\n  while ((match = pattern.exec(text)) !== null) {\n    const before = text.slice(Math.max(0, match.index - 24), match.index);\n    if (!NEGATION_WINDOW.test(before)) return true;\n  }\n  return false;\n}\n\n/**\n * True when `pattern` matches `text` at least once without a negation just before it.\n * \"No incidents reported\" does not count as an incident.\n * @param {string} text\n * @param {RegExp} pattern\n * @returns {boolean}\n */\nfunction hasPattern(text, pattern) {\n  if (!text) return false;\n  const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);\n  let match;\n  while ((match = global.exec(text)) !== null) {\n    const before = text.slice(Math.max(0, match.index - 24), match.index);\n    if (!NEGATION_WINDOW.test(before)) return true;\n    if (match[0].length === 0) global.lastIndex += 1;\n  }\n  return false;\n}\n\n/**\n * Return the terms from `terms` that appear (un-negated) in `text`.\n * @param {string} text\n * @param {string[]} terms\n * @returns {string[]}\n */\nfunction findTerms(text, terms) {\n  return terms.filter((term) => hasTerm(text, term));\n}\n\n/**\n * Round down to the nearest `step` (offers are always rounded down, never up).\n * @param {number} value\n * @param {number} step\n * @returns {number}\n */\nfunction roundDownTo(value, step) {\n  if (!Number.isFinite(value)) return 0;\n  return Math.floor(value / step) * step;\n}\n\n/**\n * Clamp a number into [min, max].\n * @param {number} value\n * @param {number} min\n * @param {number} max\n * @returns {number}\n */\nfunction clamp(value, min, max) {\n  return Math.min(max, Math.max(min, value));\n}\n\n// ===== deal-scoring.mjs =====\n// deal-scoring.mjs — real estate distress scoring (0–15).\n// Reconstructed from the June 2026 design rubric. Deterministic on purpose: the score is\n// computed in code, not by an LLM, so it is free, repeatable and unit-testable.\n//\n// Changes from the June rubric (see README → \"What changed\"):\n//  - distress keywords are grouped (one point per group, up to 6) instead of four single words\n//  - price vs. neighborhood median is graduated: any discount +1, 20%+ discount +2\n//  - together these make the documented 15-point maximum reachable (the June list topped out at 12)\n\n\n\nconst DEAL_SCORING_CONFIG = {\n  maxScore: 15,\n  tiers: { priority: 8, watch: 5 }, // 8+ PRIORITY, 5–7 WATCH, 0–4 PASS\n  domBands: [\n    { min: 180, points: 3 },\n    { min: 120, points: 2 },\n    { min: 60, points: 1 },\n  ],\n  reductionCap: 3,\n  keywordGroups: {\n    motivated: ['motivated', 'must sell', 'bring all offers', 'bring offers', 'priced to sell'],\n    as_is: ['as-is', 'sold as-is', 'no repairs will be made'],\n    estate: ['estate sale', 'probate', 'trust sale', 'inherited', 'court approval'],\n    relocation: ['relocation', 'relocating', 'job transfer', 'moving out of state'],\n    condition: ['fixer', 'fixer upper', 'tlc', 'handyman', 'needs work', 'investor special', 'contractor special'],\n    cash_only: ['cash only', 'cash offers only', 'will not qualify for financing'],\n  },\n  keywordCap: 6,\n  vacantTerms: ['vacant', 'unoccupied', 'no tenants', 'empty house'],\n  medianDiscount: { deepThreshold: 0.2, anyPoints: 1, deepPoints: 2 },\n};\n\n/**\n * A deal after normalizeDeal: every field present, numbers coerced.\n * @typedef {object} Deal\n * @property {string} address\n * @property {string} property_url\n * @property {string} zip_code\n * @property {number} listed_price\n * @property {number} days_on_market\n * @property {number} price_reductions\n * @property {string} listing_description\n * @property {number} bedrooms\n * @property {number} bathrooms\n * @property {number} sqft\n * @property {number} neighborhood_median_price\n * @property {number} arv\n * @property {number} comp_price_per_sqft\n * @property {number} repair_estimate\n * @property {number} assignment_fee\n * @property {string} mode\n * @property {string} source\n */\n\n/**\n * Validate and coerce a raw deal payload (scraper, CSV row or manual entry).\n * All numeric fields become numbers (0 when missing). Description is never truncated.\n * @param {unknown} raw\n * @returns {{ ok: boolean, deal: Deal, errors: string[] }}\n */\nfunction normalizeDeal(raw) {\n  const input = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});\n  const deal = {\n    address: cleanString(input.address),\n    property_url: cleanString(input.property_url),\n    zip_code: cleanString(String(input.zip_code ?? '')),\n    listed_price: toNumber(input.listed_price),\n    days_on_market: Math.max(0, Math.round(toNumber(input.days_on_market))),\n    price_reductions: Math.max(0, Math.round(toNumber(input.price_reductions))),\n    listing_description: typeof input.listing_description === 'string' ? input.listing_description : '',\n    bedrooms: toNumber(input.bedrooms),\n    bathrooms: toNumber(input.bathrooms),\n    sqft: toNumber(input.sqft),\n    neighborhood_median_price: toNumber(input.neighborhood_median_price),\n    arv: toNumber(input.arv),\n    comp_price_per_sqft: toNumber(input.comp_price_per_sqft),\n    repair_estimate: toNumber(input.repair_estimate),\n    assignment_fee: toNumber(input.assignment_fee),\n    mode: cleanString(input.mode) || 'manual',\n    source: cleanString(input.source) || 'Manual Entry',\n  };\n\n  const errors = [];\n  if (!deal.address) errors.push('address is required');\n  if (!/^\\d{5}$/.test(deal.zip_code)) errors.push('zip_code must be 5 digits');\n  if (deal.listed_price <= 0) errors.push('listed_price must be a positive number');\n  if (deal.sqft < 0) errors.push('sqft cannot be negative');\n\n  return { ok: errors.length === 0, deal, errors };\n}\n\n/**\n * Score a normalized deal. Returns the total, tier and a line-by-line breakdown\n * so every point can be explained to a seller, partner or reviewer.\n * @param {Deal} deal\n * @param {typeof DEAL_SCORING_CONFIG} [config]\n */\nfunction scoreDeal(deal, config = DEAL_SCORING_CONFIG) {\n  const breakdown = [];\n  const text = deal.listing_description || '';\n\n  const domBand = config.domBands.find((band) => deal.days_on_market >= band.min);\n  if (domBand) {\n    breakdown.push({ signal: 'days_on_market', points: domBand.points, detail: `${deal.days_on_market} days on market` });\n  }\n\n  const reductionPoints = Math.min(deal.price_reductions, config.reductionCap);\n  if (reductionPoints > 0) {\n    breakdown.push({ signal: 'price_reductions', points: reductionPoints, detail: `${deal.price_reductions} price reduction(s)` });\n  }\n\n  let keywordPoints = 0;\n  for (const [group, terms] of Object.entries(config.keywordGroups)) {\n    const hits = findTerms(text, terms);\n    if (hits.length > 0 && keywordPoints < config.keywordCap) {\n      keywordPoints += 1;\n      breakdown.push({ signal: `keyword:${group}`, points: 1, detail: `matched \"${hits[0]}\"` });\n    }\n  }\n\n  if (deal.neighborhood_median_price > 0 && deal.listed_price > 0) {\n    const discount = (deal.neighborhood_median_price - deal.listed_price) / deal.neighborhood_median_price;\n    if (discount >= config.medianDiscount.deepThreshold) {\n      breakdown.push({ signal: 'below_median', points: config.medianDiscount.deepPoints, detail: `${Math.round(discount * 100)}% below neighborhood median` });\n    } else if (discount > 0) {\n      breakdown.push({ signal: 'below_median', points: config.medianDiscount.anyPoints, detail: `${Math.round(discount * 100)}% below neighborhood median` });\n    }\n  }\n\n  if (config.vacantTerms.some((term) => hasTerm(text, term))) {\n    breakdown.push({ signal: 'vacant', points: 1, detail: 'vacancy signal in description' });\n  }\n\n  const score = Math.min(config.maxScore, breakdown.reduce((sum, line) => sum + line.points, 0));\n  const tier = score >= config.tiers.priority ? 'PRIORITY' : score >= config.tiers.watch ? 'WATCH' : 'PASS';\n\n  const flags = [];\n  if (!deal.neighborhood_median_price) flags.push('missing_median: price signal skipped');\n  if (!text) flags.push('missing_description: keyword and vacancy signals skipped');\n  if (!deal.sqft) flags.push('missing_sqft: repair estimate will use default size');\n\n  return { score, max_score: config.maxScore, tier, priority: tier === 'PRIORITY', breakdown, flags };\n}\n\n// ===== offer-calculator.mjs =====\n// offer-calculator.mjs — maximum allowable offer (MAO) math for wholesale deals.\n// Formula (unchanged from the June design):\n//   MAO             = ARV × 0.70 − estimated repairs − assignment fee\n//   Suggested offer = MAO × 0.95, rounded down\n//   Never offer above MAO.\n// Every input that was estimated (not provided) is labeled, so nobody mistakes a proxy for a comp.\n\n\n\nconst OFFER_CONFIG = {\n  arvMultiplier: 0.7,\n  offerDiscount: 0.95,\n  defaultAssignmentFee: 10000,\n  defaultSqft: 1500,\n  repairPerSqft: { light: 15, medium: 30, heavy: 55 },\n  repairTerms: {\n    heavy: ['fire damage', 'foundation issues', 'foundation repair', 'gut', 'tear down', 'teardown', 'mold', 'roof needs replacement', 'major repairs', 'water damage', 'structural issues', 'structural damage'],\n    medium: ['fixer', 'fixer upper', 'tlc', 'needs work', 'handyman', 'dated', 'original condition', 'investor special', 'contractor special'],\n  },\n  roundOffersTo: 500,\n  negotiateBand: 0.15,\n};\n\n/**\n * Estimate after-repair value. Order of preference: provided ARV → comps × sqft → neighborhood median.\n * @param {import('./deal-scoring.mjs').Deal} deal normalized deal\n * @returns {{ arv: number, source: 'provided' | 'comps' | 'neighborhood_median' | 'none', confidence: 'high' | 'medium' | 'low' }}\n */\nfunction estimateArv(deal) {\n  if (deal.arv > 0) return { arv: deal.arv, source: 'provided', confidence: 'high' };\n  if (deal.comp_price_per_sqft > 0 && deal.sqft > 0) {\n    return { arv: Math.round(deal.comp_price_per_sqft * deal.sqft), source: 'comps', confidence: 'medium' };\n  }\n  if (deal.neighborhood_median_price > 0) {\n    return { arv: deal.neighborhood_median_price, source: 'neighborhood_median', confidence: 'low' };\n  }\n  return { arv: 0, source: 'none', confidence: 'low' };\n}\n\n/**\n * Classify repair scope from listing language.\n * @param {string} description\n * @param {typeof OFFER_CONFIG} [config]\n * @returns {{ level: 'light' | 'medium' | 'heavy', matched: string[] }}\n */\nfunction estimateRepairLevel(description, config = OFFER_CONFIG) {\n  const heavy = findTerms(description || '', config.repairTerms.heavy);\n  if (heavy.length) return { level: 'heavy', matched: heavy };\n  const medium = findTerms(description || '', config.repairTerms.medium);\n  if (medium.length) return { level: 'medium', matched: medium };\n  return { level: 'light', matched: [] };\n}\n\n/**\n * Full offer calculation for a normalized deal.\n * @param {import('./deal-scoring.mjs').Deal} deal normalized deal (see deal-scoring.mjs → normalizeDeal)\n * @param {typeof OFFER_CONFIG} [config]\n */\nfunction calculateOffer(deal, config = OFFER_CONFIG) {\n  const arvEstimate = estimateArv(deal);\n  const repair = estimateRepairLevel(deal.listing_description, config);\n  const sqftUsed = deal.sqft > 0 ? deal.sqft : config.defaultSqft;\n  const repairs = deal.repair_estimate > 0 ? deal.repair_estimate : config.repairPerSqft[repair.level] * sqftUsed;\n  const assignmentFee = deal.assignment_fee > 0 ? deal.assignment_fee : config.defaultAssignmentFee;\n\n  const rawMao = arvEstimate.arv * config.arvMultiplier - repairs - assignmentFee;\n  const mao = Math.max(0, roundDownTo(rawMao, 100));\n  const suggestedOffer = Math.min(mao, roundDownTo(mao * config.offerDiscount, config.roundOffersTo));\n  const viable = rawMao > 0 && arvEstimate.arv > 0;\n\n  /** @type {string} */\n  let recommendation;\n  if (!viable) {\n    recommendation = 'PASS — the numbers do not work at any price';\n  } else if (deal.listed_price > 0 && deal.listed_price <= suggestedOffer) {\n    recommendation = 'STRONG — list price is at or below the suggested offer';\n  } else if (deal.listed_price > 0 && deal.listed_price <= mao) {\n    recommendation = 'WORKABLE — list price is within MAO';\n  } else if (deal.listed_price > 0 && (deal.listed_price - mao) / deal.listed_price <= config.negotiateBand) {\n    recommendation = 'NEGOTIATE — list price is within 15% of MAO';\n  } else {\n    recommendation = 'LONG SHOT — list price is far above MAO; offer only if the seller is highly motivated';\n  }\n\n  /** @type {string[]} */\n  const warnings = [];\n  if (arvEstimate.confidence === 'low') warnings.push('ARV is a neighborhood-median proxy — pull real comps before making any offer');\n  if (deal.repair_estimate <= 0) warnings.push(`repairs estimated from listing language (${repair.level}) — confirm with a walkthrough`);\n  if (deal.sqft <= 0) warnings.push(`sqft missing — repairs assume ${config.defaultSqft} sqft`);\n\n  return {\n    arv: arvEstimate.arv,\n    arv_source: arvEstimate.source,\n    arv_confidence: arvEstimate.confidence,\n    repair_level: repair.level,\n    repair_terms_matched: repair.matched,\n    repairs,\n    assignment_fee: assignmentFee,\n    mao,\n    suggested_offer: suggestedOffer,\n    max_offer: mao,\n    buyer_price: suggestedOffer + assignmentFee,\n    listed_price: deal.listed_price,\n    gap_to_list: deal.listed_price - suggestedOffer,\n    viable,\n    recommendation,\n    warnings,\n  };\n}\n\n// ===== buyer-matching.mjs =====\n// buyer-matching.mjs — match a contracted deal to cash buyers by their buy box.\n// Reconstructed version of the June \"Disposition & Matching Agent\". Hard filters decide\n// eligibility; a 0–100 fit score ranks the eligible buyers; every rejection carries a reason.\n\n\n\nconst MATCH_CONFIG = {\n  repairRank: { light: 1, medium: 2, heavy: 3 },\n  defaultTop: 5,\n  weights: { base: 50, headroomMax: 20, trackRecordPerDeal: 3, trackRecordMax: 15, strategyFit: 10, strategyNeutral: 5, explicitZip: 5 },\n};\n\n/**\n * Coerce a buyer record from any source (CSV, database, request body).\n * @param {unknown} raw\n */\nfunction normalizeBuyer(raw) {\n  const input = /** @type {Record<string, unknown>} */ (raw && typeof raw === 'object' ? raw : {});\n  /** @param {unknown} value @returns {string[]} */\n  const list = (value) =>\n    Array.isArray(value)\n      ? value.map((v) => cleanString(String(v))).filter(Boolean)\n      : cleanString(String(value ?? '')).split(/[,;|]/).map((v) => v.trim()).filter(Boolean);\n  return {\n    id: cleanString(String(input.id ?? '')),\n    name: cleanString(input.name),\n    email: cleanString(input.email) || null,\n    zips: list(input.zips),\n    max_price: toNumber(input.max_price),\n    min_beds: toNumber(input.min_beds),\n    max_repair_level: /** @type {readonly unknown[]} */ (['light', 'medium', 'heavy']).includes(input.max_repair_level)\n      ? /** @type {'light' | 'medium' | 'heavy'} */ (input.max_repair_level)\n      : 'medium',\n    strategies: list(input.strategies).map((s) => s.toLowerCase()),\n    closed_deals: Math.max(0, Math.round(toNumber(input.closed_deals))),\n    active: input.active !== false && input.active !== 'false',\n  };\n}\n\n/**\n * Rank buyers for one deal.\n * @param {import('./deal-scoring.mjs').Deal} deal normalized deal\n * @param {ReturnType<typeof import('./offer-calculator.mjs').calculateOffer>} offer result of calculateOffer()\n * @param {unknown[]} buyers raw or normalized buyer records\n * @param {{ top?: number | undefined }} [options]\n * @param {typeof MATCH_CONFIG} [config]\n */\nfunction matchBuyers(deal, offer, buyers, options = {}, config = MATCH_CONFIG) {\n  const top = options.top ?? config.defaultTop;\n  const price = offer.buyer_price;\n  const dealRepairRank = config.repairRank[offer.repair_level] ?? 2;\n  /** @type {{ buyer_id: string, name: string, email: string | null, fit_score: number, fit: string[] }[]} */\n  const matches = [];\n  /** @type {{ buyer_id: string, name: string, reasons: string[] }[]} */\n  const rejected = [];\n\n  for (const raw of buyers || []) {\n    const buyer = normalizeBuyer(raw);\n    /** @type {string[]} */\n    const reasons = [];\n    if (!buyer.active) reasons.push('inactive');\n    if (buyer.zips.length > 0 && !buyer.zips.includes(deal.zip_code)) reasons.push(`does not buy in ${deal.zip_code}`);\n    if (buyer.max_price > 0 && price > buyer.max_price) reasons.push(`price ${price} above max ${buyer.max_price}`);\n    if ((config.repairRank[buyer.max_repair_level] ?? 2) < dealRepairRank) reasons.push(`${offer.repair_level} rehab exceeds ${buyer.max_repair_level} tolerance`);\n    if (buyer.min_beds > 0 && deal.bedrooms > 0 && deal.bedrooms < buyer.min_beds) reasons.push(`${deal.bedrooms} beds below minimum ${buyer.min_beds}`);\n\n    if (reasons.length) {\n      rejected.push({ buyer_id: buyer.id, name: buyer.name, reasons });\n      continue;\n    }\n\n    const w = config.weights;\n    /** @type {string[]} */\n    const fit = [];\n    let score = w.base;\n    if (buyer.max_price > 0) {\n      const headroom = Math.round(clamp(((buyer.max_price - price) / buyer.max_price) * 100, 0, w.headroomMax));\n      score += headroom;\n      fit.push(`price headroom +${headroom}`);\n    }\n    const track = Math.min(w.trackRecordMax, buyer.closed_deals * w.trackRecordPerDeal);\n    score += track;\n    if (track) fit.push(`${buyer.closed_deals} closed deals +${track}`);\n\n    const wantsFlip = buyer.strategies.includes('flip');\n    const wantsRental = buyer.strategies.includes('rental') || buyer.strategies.includes('buy-and-hold');\n    if ((offer.repair_level === 'heavy' || offer.repair_level === 'medium') && wantsFlip) {\n      score += w.strategyFit;\n      fit.push(`flip buyer for ${offer.repair_level} rehab +${w.strategyFit}`);\n    } else if (offer.repair_level === 'light' && wantsRental) {\n      score += w.strategyFit;\n      fit.push(`rental buyer for light rehab +${w.strategyFit}`);\n    } else {\n      score += w.strategyNeutral;\n    }\n    if (buyer.zips.includes(deal.zip_code)) {\n      score += w.explicitZip;\n      fit.push(`targets ${deal.zip_code} +${w.explicitZip}`);\n    }\n\n    matches.push({ buyer_id: buyer.id, name: buyer.name, email: buyer.email, fit_score: Math.min(100, score), fit });\n  }\n\n  matches.sort((a, b) => b.fit_score - a.fit_score || a.name.localeCompare(b.name));\n  return { buyer_price: price, matches: matches.slice(0, top), total_eligible: matches.length, rejected };\n}\n\n// ===== n8n adapter =====\nconst body = $json.body ?? $json;\nconst { ok, deal, errors } = normalizeDeal(body.deal);\nif (!ok) return { json: { ok: false, status: 400, errors } };\nif (!Array.isArray(body.buyers) || body.buyers.length === 0) {\n  return { json: { ok: false, status: 400, errors: ['buyers must be a non-empty array (load them from your Buyers List)'] } };\n}\nconst offer = calculateOffer(deal);\nconst top = Number.isInteger(body.top) && body.top > 0 ? Math.min(body.top, 25) : undefined;\nreturn { json: { ok: true, status: 200, address: deal.address, offer, ...matchBuyers(deal, offer, body.buyers, { top }) } };"
+      },
+      "id": "node-03",
+      "name": "Match Buyers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-04",
+      "name": "Valid Payload?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "node-05",
+      "name": "Respond Matches",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "node-06",
+      "name": "Reject 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Match Request": {
+      "main": [
+        [
+          {
+            "node": "Match Buyers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match Buyers": {
+      "main": [
+        [
+          {
+            "node": "Valid Payload?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Payload?": {
+      "main": [
+        [
+          {
+            "node": "Respond Matches",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}
