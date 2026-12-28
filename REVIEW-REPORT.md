@@ -2,7 +2,7 @@
 
 Phase 5 (verification gate), 2026-12-27, Node v22.24.0.
 
-**Automated gate: PASSED.** The human and separate-session reviews are **pending**, and the workflows are **not import-tested** on a live n8n instance (see below).
+**Automated gate: PASSED.** Independent review done; owner review not yet recorded; and the workflows are **not import-tested** on a live n8n instance (see below).
 
 ## Checks
 
@@ -25,11 +25,17 @@ Phase 5 (verification gate), 2026-12-27, Node v22.24.0.
 | Item | Status |
 |---|---|
 | Import test on a live n8n instance (`npx n8n`) | Skipped by owner decision. The README says "Not import-tested" at the top; [docs/IMPORT-CHECKLIST.md](docs/IMPORT-CHECKLIST.md) lists what to confirm. |
-| Gemini CLI review | Not run: the CLI's free tier no longer supports this client. Skipped by owner decision. |
-| Joey Al's review | Pending |
-| Separate Claude-session review | Pending |
 
-The README's "How this was built" line names the two pending reviews. It stays accurate only once they're done.
+## Reviews
+
+| Review | Status |
+|---|---|
+| Self-review during the build (Claude Code) | Done, below |
+| Independent review | Separate Claude session on commit `81f6a1d`, 2026-12-27. Findings: 0. |
+| Owner review (Joey Al) | Not yet recorded |
+| Gemini review | Not done: the CLI's free sign-in no longer supports this client. Not claimed anywhere |
+
+The README's "How this was built" line is: "Built with Claude Code. Independently reviewed in a separate Claude session. Details in REVIEW-REPORT.md." The owner review is added to it, and to this table, once Joey Al confirms he has read the README on GitHub.
 
 ## Builder self-review (not independent)
 
@@ -41,7 +47,7 @@ The README's "How this was built" line names the two pending reviews. It stays a
 
 ## Open items
 
-1. Joey's review and the separate Claude-session review.
+1. The owner review (Joey Al), not yet recorded. The separate Claude-session review is done.
 2. An import test on a live n8n instance, recorded in `docs/IMPORT-TEST.md`.
 3. After the reviews: tag `v0.1.0` (and, once going public, the release, branch protection and private vulnerability reporting).
 
@@ -52,3 +58,7 @@ One pass of fixes before the owner's review, pushed as one push.
 - Coverage label corrected: the figure reported as lines (96.7%) was statements. Lines are 99.2%.
 - Dependabot: the `actions/checkout` and `actions/setup-node` updates were merged after CI passed on each; the TypeScript 7 group PR was closed, and TypeScript major updates are now ignored in `.github/dependabot.yml` (see `docs/DECISIONS.md`).
 - Gate re-run in a fresh clone at `5f33611`: canary caught by all three tools, gitleaks on full history clean, scanner with the private denylist 0 findings, 95 tests passed, two repeat runs green, demo green with a normal and an empty environment.
+
+## Independent review findings
+
+None for this repository in the separate Claude session's review of commit `81f6a1d` (2026-12-27).
